@@ -222,7 +222,13 @@ void GStreamerTest::_testSourceFactoryUdp265UsesExplicitDepayAndParser()
     QVERIFY(bin);
     const auto cleanup = qScopeGuard([&] { gst_object_unref(bin); });
 
-    QVERIFY2(findChildByFactoryName(bin, "rtph265depay"), "udp265:// must depayload H265 RTP explicitly");
+    GstElement* depay = findChildByFactoryName(bin, "rtph265depay");
+    QVERIFY2(depay, "udp265:// must depayload H265 RTP explicitly");
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(depay), "request-keyframe")) {
+        gboolean requestKeyframe = FALSE;
+        g_object_get(depay, "request-keyframe", &requestKeyframe, nullptr);
+        QVERIFY2(requestKeyframe, "the source bin must enable keyframe requests on depayloaders");
+    }
 
     GstElement* parser = findChildByFactoryName(bin, "h265parse");
     QVERIFY2(parser, "udp265:// must parse H265 explicitly");
