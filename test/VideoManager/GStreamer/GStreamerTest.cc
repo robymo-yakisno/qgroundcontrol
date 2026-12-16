@@ -565,6 +565,69 @@ void GStreamerTest::_testCreateVideoReceiver()
     QVERIFY(qobject_cast<GstVideoReceiver*>(receiver.get()));
 }
 
+void GStreamerTest::_testDecoderDiscardsCorruptedFrames()
+{
+    GstElementFactory* factory = gst_element_factory_find("avdec_h265");
+    if (!factory) {
+        QSKIP("H.265 software decoder unavailable");
+    }
+    gst_object_unref(factory);
+    GStreamer::setCodecPriorities(GStreamer::ForceVideoDecoderSoftware);
+    const auto codecCleanup = qScopeGuard([] { GStreamer::setCodecPriorities(GStreamer::ForceVideoDecoderDefault); });
+
+    // Omit the P-frame between the first keyframe and the dependent P-frame. The decoder must
+    // suppress the damaged picture and resume at the next keyframe.
+    const QByteArray accessUnits[] = {
+        QByteArray::fromBase64(QByteArrayLiteral(
+            "AAAAAUABDAH//wFgAAADAJAAAAMAAAMAP7oCQAAAAAFCAQEBYAAAAwCQAAADAAADAD+gQghZbq5Mr/8AAQABagwMDAgAAAMAC"
+            "AAAAwAgQAAAAAFEAcFz0IkAAAABQAEMAf//AWAAAAMAkAAAAwAAAwA/ugJAAAAAAUIBAQFgAAADAJAAAAMAAAMAP6BCCFlurkyv"
+            "/wABAAFqDAwMCAAAAwAIAAADACBAAAAAAUQBwXPQiQAAAAEoAa8GuJIpdPX/h+tc")),
+        QByteArray::fromBase64(QByteArrayLiteral("AAAAAQIB0BH/hDGDVHH/")),
+        QByteArray::fromBase64(QByteArrayLiteral(
+            "AAAAAUABDAH//wFgAAADAJAAAAMAAAMAP7oCQAAAAAFCAQEBYAAAAwCQAAADAAADAD+gQghZbq5Mr/8AAQABagwMDAgAAAMAC"
+            "AAAAwAgQAAAAAFEAcFz0IkAAAABKgGsDPXBqpIpdPX/h+tc")),
+    };
+    GstVideoReceiver receiver;
+    GstElement* pipeline = gst_pipeline_new("corrupted-frame-test");
+    QVERIFY(pipeline);
+    const auto pipelineCleanup = qScopeGuard([&] {
+        (void) gst_element_set_state(pipeline, GST_STATE_NULL);
+        gst_object_unref(pipeline);
+    });
+
+    GstElement* source = gst_element_factory_make("appsrc", nullptr);
+    GstElement* decoder = receiver._makeDecoder();
+    GstElement* sink = gst_element_factory_make("fakesink", nullptr);
+    QVERIFY(source);
+    QVERIFY(decoder);
+    QVERIFY(sink);
+    gst_bin_add_many(GST_BIN(pipeline), source, decoder, sink, nullptr);
+    GstCaps* caps = gst_caps_from_string("video/x-h265,stream-format=byte-stream,alignment=au,parsed=true");
+    g_object_set(source, "caps", caps, "format", GST_FORMAT_TIME, nullptr);
+    gst_clear_caps(&caps);
+    g_object_set(sink, "sync", FALSE, "async", FALSE, nullptr);
+    QVERIFY(gst_element_link(source, decoder));
+    (void) g_signal_connect(decoder, "pad-added", G_CALLBACK(+[](GstElement*, GstPad* pad, gpointer data) {
+                                GstPad* sinkPad = gst_element_get_static_pad(GST_ELEMENT(data), "sink");
+                                (void) gst_pad_link(pad, sinkPad);
+                                gst_clear_object(&sinkPad);
+                            }),
+                            sink);
+
+    std::atomic<int> displayedBuffers{0};
+    GstPad* sinkPad = gst_element_get_static_pad(sink, "sink");
+    (void) gst_pad_add_probe(sinkPad, GST_PAD_PROBE_TYPE_BUFFER, countBufferProbe, &displayedBuffers, nullptr);
+    gst_clear_object(&sinkPad);
+    QVERIFY(gst_element_set_state(pipeline, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE);
+    for (int i = 0; i < 3; ++i) {
+        QCOMPARE(pushAccessUnit(source, accessUnits[i], i * GST_SECOND / 4), GST_FLOW_OK);
+    }
+    QCOMPARE(gst_app_src_end_of_stream(GST_APP_SRC(source)), GST_FLOW_OK);
+    QString failure;
+    QVERIFY2(waitForPipelineEos(pipeline, failure), qPrintable(failure));
+    QCOMPARE(displayedBuffers.load(std::memory_order_relaxed), 2);
+}
+
 void GStreamerTest::_testRecordingSinkAcceptsElementaryStreams_data()
 {
     QTest::addColumn<QString>("capsString");
@@ -841,6 +904,7 @@ QGC_GST_SKIP_TEST(_testEnvironmentSetup)
 QGC_GST_SKIP_TEST(_testWritePipelineDotReturnsEmptyOnWriteFailure)
 QGC_GST_SKIP_TEST(_testCompleteInit)
 QGC_GST_SKIP_TEST(_testCreateVideoReceiver)
+QGC_GST_SKIP_TEST(_testDecoderDiscardsCorruptedFrames)
 
 void GStreamerTest::_testRecordingSinkAcceptsElementaryStreams_data()
 {

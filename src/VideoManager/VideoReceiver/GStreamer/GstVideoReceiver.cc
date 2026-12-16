@@ -34,6 +34,30 @@ namespace {
 constexpr GstClockTime kEosTimeoutNs = 3 * GST_SECOND;
 constexpr const char *kSourceAudioDecoderName = "source-audio-decoder";
 
+void configureVideoDecoder([[maybe_unused]] GstBin* bin, [[maybe_unused]] GstBin* subBin, GstElement* element,
+                           [[maybe_unused]] gpointer data)
+{
+    GstElementFactory* factory = gst_element_get_factory(element);
+    if (!factory || !gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER)) {
+        return;
+    }
+
+    GstCaps* caps = gst_caps_from_string("video/x-h264; video/x-h265");
+    const bool isH26x = gst_element_factory_can_sink_any_caps(factory, caps);
+    gst_clear_caps(&caps);
+    if (!isH26x) {
+        return;
+    }
+
+    // Keep the last good picture visible while the decoder recovers from packet loss.
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(element), "discard-corrupted-frames")) {
+        g_object_set(element, "discard-corrupted-frames", TRUE, nullptr);
+    }
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(element), "output-corrupt")) {
+        g_object_set(element, "output-corrupt", FALSE, nullptr);
+    }
+}
+
 // Refs the element's first src pad into *userData and stops iterating. Resync is handled
 // internally by gst_element_foreach_src_pad (unlike a bare gst_iterator_next loop).
 gboolean grabFirstSrcPad(GstElement * /*element*/, GstPad *pad, gpointer userData)
@@ -950,7 +974,9 @@ GstElement *GstVideoReceiver::_makeDecoder()
     GstElement *decoder = gst_element_factory_make("decodebin3", nullptr);
     if (!decoder) {
         qCCritical(GstVideoReceiverLog) << "gst_element_factory_make('decodebin3') failed";
+        return nullptr;
     }
+    (void) g_signal_connect(decoder, "deep-element-added", G_CALLBACK(configureVideoDecoder), nullptr);
     return decoder;
 }
 
