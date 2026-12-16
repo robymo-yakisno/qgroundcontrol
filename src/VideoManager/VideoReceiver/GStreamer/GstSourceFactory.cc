@@ -37,6 +37,23 @@ void configureH26xParser(GstElement* element)
     }
 }
 
+void configureH26xDepayloader(GstElement* element)
+{
+    GstElementFactory* factory = gst_element_get_factory(element);
+    if (!factory) {
+        return;
+    }
+
+    const char* factoryName = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
+    if ((g_strcmp0(factoryName, "rtph264depay") == 0) || (g_strcmp0(factoryName, "rtph265depay") == 0)) {
+        // H.265 only gained this property in GStreamer 1.26.
+        if (g_object_class_find_property(G_OBJECT_GET_CLASS(element), "request-keyframe")) {
+            g_object_set(element, "request-keyframe", TRUE, nullptr);
+            qCDebug(GstSourceFactoryLog) << "Keyframe requests enabled on" << factoryName;
+        }
+    }
+}
+
 #ifdef QGC_GST_WHEP
 void configureWebrtcbin(GstElement* element, guint latencyMs)
 {
@@ -59,6 +76,7 @@ void configureSourceElement([[maybe_unused]] GstBin* bin, [[maybe_unused]] GstBi
                             [[maybe_unused]] gpointer data)
 {
     configureH26xParser(element);
+    configureH26xDepayloader(element);
 #ifdef QGC_GST_WHEP
     configureWebrtcbin(element, GPOINTER_TO_UINT(data));
 #endif
