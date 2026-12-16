@@ -322,7 +322,7 @@ void GstVideoReceiver::start(uint32_t timeout)
         sourceConfig.latencyMs = _rtpJitterLatencyMs;
         // do-retransmission needs ≥40 ms latency headroom over the default 20 ms rtx-delay;
         // forcibly disable for sub-frame latency configurations to avoid retransmit storms.
-        sourceConfig.doRetransmission = (_rtpJitterLatencyMs >= 40) && (sourceConfig.jitterBuffer != GStreamer::SourceFactory::JitterBuffer::None);
+        sourceConfig.doRetransmission = (_rtpJitterLatencyMs >= 40);
         _source = GStreamer::SourceFactory::create(_uri, sourceConfig);
         if (!_source) {
             qCCritical(GstVideoReceiverLog) << "SourceFactory::create() failed";

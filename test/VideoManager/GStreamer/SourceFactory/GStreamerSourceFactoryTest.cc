@@ -132,6 +132,40 @@ void GStreamerTest::_testSourceFactoryRtspExcludesStaticJitterBuffer()
              "rtspsrc owns its internal jitterbuffer; the factory must not add a second one");
 }
 
+void GStreamerTest::_testSourceFactoryWhepRetransmission_data()
+{
+    QTest::addColumn<bool>("doRetransmission");
+    QTest::newRow("disabled") << false;
+    QTest::newRow("enabled") << true;
+}
+
+void GStreamerTest::_testSourceFactoryWhepRetransmission()
+{
+#ifdef QGC_GST_WHEP
+    GstElementFactory* factory = gst_element_factory_find("whepclientsrc");
+    if (!factory) {
+        QSKIP("whepclientsrc plugin unavailable");
+    }
+    gst_object_unref(factory);
+    QFETCH(bool, doRetransmission);
+
+    GStreamer::SourceFactory::Config config;
+    config.jitterBuffer = GStreamer::SourceFactory::JitterBuffer::None;
+    config.latencyMs = 20;
+    config.doRetransmission = doRetransmission;
+    GstElement* bin = GStreamer::SourceFactory::create(QStringLiteral("http://127.0.0.1:8889/test/whep"), config);
+    QVERIFY(bin);
+    const auto cleanup = qScopeGuard([&] { gst_object_unref(bin); });
+    GstElement* source = findChildByFactoryName(bin, "whepclientsrc");
+    QVERIFY(source);
+    gboolean enabled = FALSE;
+    g_object_get(source, "do-retransmission", &enabled, nullptr);
+    QCOMPARE(enabled, doRetransmission ? TRUE : FALSE);
+#else
+    QSKIP("WHEP not enabled");
+#endif
+}
+
 void GStreamerTest::_testSourceFactoryRejectsBadUri()
 {
     ignoreLogMessage("Video.GStreamer.GstSourceFactory", QtCriticalMsg,
