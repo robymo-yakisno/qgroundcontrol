@@ -153,8 +153,8 @@
         },
         {
             "name": "lowLatencyMode",
-            "shortDesc": "Reduce video latency by approximately 200ms using optimized streaming settings.",
-            "longDesc": "If this option is enabled, the rtpjitterbuffer is removed and the video sink is set to assynchronous mode, reducing the latency by about 200 ms.",
+            "shortDesc": "Reduce video playout latency.",
+            "longDesc": "Present decoded video immediately instead of synchronizing playback to the pipeline clock. RTSP and WHEP retain their internal RTP jitter buffers and use the RTP jitter latency setting for packet recovery.",
             "type": "bool",
             "default": false,
             "label": "Low Latency Mode",
@@ -163,7 +163,7 @@
         {
             "name": "rtpJitterLatencyMs",
             "shortDesc": "RTP jitter-buffer playout latency (ms).",
-            "longDesc": "Latency budget for the RTP jitter buffer (rtspsrc.latency / rtpjitterbuffer.latency). Lower = less glass-to-glass delay; higher = more headroom for packet reordering and retransmission. The default is 500 ms; values <40 ms effectively disable retransmission. Ignored when Low Latency Mode is enabled.",
+            "longDesc": "Latency budget for the RTP jitter buffer. Lower values reduce playout delay. Higher values give reordered and retransmitted packets more time to arrive. The default is 500 ms. RTSP and WHEP use this budget even in Low Latency Mode. Retransmission is disabled below 40 ms.",
             "type": "uint32",
             "min": 0,
             "max": 2000,
