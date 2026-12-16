@@ -37,10 +37,31 @@ void configureH26xParser(GstElement* element)
     }
 }
 
-void configureAutopluggedParser([[maybe_unused]] GstBin* bin, [[maybe_unused]] GstBin* subBin, GstElement* element,
-                                [[maybe_unused]] gpointer data)
+#ifdef QGC_GST_WHEP
+void configureWebrtcbin(GstElement* element, guint latencyMs)
+{
+    GstElementFactory* factory = gst_element_get_factory(element);
+    if (!factory) {
+        return;
+    }
+
+    const char* factoryName = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
+    if (g_strcmp0(factoryName, "webrtcbin") == 0) {
+        // whepclientsrc creates webrtcbin internally and would otherwise use its default latency.
+        g_object_set(element, "latency", latencyMs, nullptr);
+        qCDebug(GstSourceFactoryLog) << "WHEP jitter buffer latency:" << latencyMs << "ms";
+    }
+}
+#endif
+
+// Configures elements that the source or parsebin create after the source bin is built.
+void configureSourceElement([[maybe_unused]] GstBin* bin, [[maybe_unused]] GstBin* subBin, GstElement* element,
+                            [[maybe_unused]] gpointer data)
 {
     configureH26xParser(element);
+#ifdef QGC_GST_WHEP
+    configureWebrtcbin(element, GPOINTER_TO_UINT(data));
+#endif
 }
 
 // Older Linux/system GStreamer needs an autoplug-query caps filter to keep parsebin on byte-stream output.
@@ -731,6 +752,10 @@ GstElement* create(const QString& uri, const Config& config)
             qCCritical(GstSourceFactoryLog) << "gst_bin_new('sourcebin') failed";
             break;
         }
+        // The source and parsebin create some elements only after they see the stream. Configure
+        // those elements as soon as they are added anywhere in the source bin.
+        (void) g_signal_connect(bin, "deep-element-added", G_CALLBACK(configureSourceElement),
+                                GUINT_TO_POINTER(latencyMs));
 
         parser = gst_element_factory_make(isUdpH265 ? "h265parse" : "parsebin",
                                          (isRtsp || isWhep) ? kSourceVideoParserName : "parser");
@@ -750,10 +775,6 @@ GstElement* create(const QString& uri, const Config& config)
                 break;
             }
             configureH26xParser(parser);
-        } else {
-            // parsebin creates the codec parser only after it sees the stream caps. Configure that
-            // parser as soon as it is autoplugged, before the pipeline reaches PLAYING.
-            (void) g_signal_connect(parser, "deep-element-added", G_CALLBACK(configureAutopluggedParser), nullptr);
         }
 
         // Older Linux/system GStreamer misnegotiates parser->decoder caps; force avc/hvc1 there only.
