@@ -14,13 +14,13 @@ enum class JitterBuffer
     Buffered,       ///< `rtpjitterbuffer` with `drop-on-latency=FALSE`.
 };
 
-/// Source-bin construction parameters. Defaults match the drone-GCS profile: 80 ms playout
-/// latency with RFC 4588 retransmission, leaving ~3× the 20 ms rtx-delay for packet recovery.
+/// Source-bin construction parameters. The default 500 ms jitter-buffer latency provides
+/// headroom for packet reordering and retransmission.
 /// Callers wanting sub-frame latency should use JitterBuffer::None.
 struct Config
 {
     JitterBuffer jitterBuffer = JitterBuffer::DropOnLatency;
-    int latencyMs = 80;
+    int latencyMs = 500;
     bool doRetransmission = true;
 };
 
