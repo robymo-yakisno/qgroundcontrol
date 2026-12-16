@@ -120,7 +120,7 @@ protected:
     bool _recording = false;
     bool _streaming = false;
     bool _lowLatency = false;
-    int _rtpJitterLatencyMs = 80;
+    int _rtpJitterLatencyMs = 500;
     // Written live on the GUI thread, read on the receiver worker thread.
     std::atomic<bool> _autoReconnect = true;     ///< RTSP/UDP auto-reconnect with exponential backoff on watchdog/error.
     bool _resetVideoSink = false;
